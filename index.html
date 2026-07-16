@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <title>2048 Physics</title>
+    <style>
+        body { background: #1a1a2e; color: #fff; font-family: sans-serif; display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 100vh; margin: 0; }
+        .game-container { display: flex; gap: 15px; background: #16213e; padding: 15px; border-radius: 15px; }
+        canvas { background: #0f172a; border-radius: 10px; cursor: pointer; }
+        .info { font-size: 20px; font-weight: bold; text-align: center; background: #0f3460; padding: 10px; border-radius: 10px; width: 100px; }
+        #s { font-size: 24px; color: #e94560; font-weight: 900; display: block; }
+        button { margin-top: 15px; padding: 10px; background: #e94560; color: #fff; border: none; border-radius: 5px; cursor: pointer; font-weight: bold; width: 100%; display: none; }
+    </style>
+</head>
+<body>
+    <div class="game-container">
+        <canvas id="g" width="400" height="550"></canvas>
+        <div>
+            <div class="info">SCORE<br><span id="s">0</span></div>
+            <button id="r" onclick="init()">再挑戦</button>
+        </div>
+    </div>
+    <script>
+        const canvas = document.getElementById('g'), ctx = canvas.getContext('2d');
+        const W = canvas.width, H = canvas.height, LINE = 80;
+        const COLORS = { 
+            2: '#ff4a5a', 4: '#2ec4b6', 8: '#ff9f1c', 16: '#e71d36', 32: '#9b59b6', 
+            64: '#4cc9f0', 128: '#f72585', 256: '#72efdd', 512: '#ffb703', 1024: '#3a0ca3', 
+            2048: '#70e000', 4096: '#ff5722', 8192: '#9c27b0', 16384: '#009688', 
+            32768: '#e91e63', 65536: '#03a9f4', 131072: '#ffeb3b' 
+        };
+        let balls, score, over, curX, curV, dropped, cooldown, goTimer;
+
+        function init() {
+            balls = []; score = 0; over = false; dropped = false; cooldown = 0; goTimer = 0; curX = W / 2;
+            document.getElementById('s').innerText = score;
+            document.getElementById('r').style.display = 'none';
+            spawn(); update();
+        }
+
+        // 【修正】指定された確率を配列のパレットを使わずに、安全な分岐で実装
+        function spawn() {
+            let rnd = Math.random() * 100; // 0〜100の乱数
+            if (rnd < 30) {
+                curV = 2;       // 30%の確率 (0 〜 29.99...)
+            } else if (rnd < 55) {
+                curV = 4;       // 25%の確率 (30 〜 54.99...)
+            } else if (rnd < 75) {
+                curV = 8;       // 20%の確率 (55 〜 74.99...)
+            } else if (rnd < 90) {
+                curV = 16;      // 15%の確率 (75 〜 89.99...)
+            } else {
+                curV = 32;      // 10%の確率 (90 〜 100)
+            }
+            dropped = false;
+        }
+
+        function getR(v) { return (15 + (Math.log2(v) - 1) * 5) * 0.75; }
+
+        function drop() {
+            if (dropped || over || cooldown > 0) return;
+            let r = getR(curV);
+            let noise = (Math.random() - 0.5) * 3;
+            let targetX = Math.max(r, Math.min(W - r, curX + noise));
+            
+            balls.push({ x: targetX, y: LINE, vx: 0, vy: 2, v: curV, r: r, sy: 1 });
+            dropped = true; 
+            cooldown = 45; 
+        }
+
+        function update() {
+            ctx.clearRect(0, 0, W, H);
+            if (cooldown > 0) cooldown--;
+
+            // 物理演算
+            balls.forEach(b => {
+                b.vy += 0.3; b.x += b.vx; b.y += b.vy; b.vx *= 0.98; b.vy *= 0.98;
+                if (b.y + b.r > H) { if (b.vy > 1) { b.sy = 0.75; } b.y = H - b.r; b.vy *= -0.1; b.vx *= 0.8; }
+                if (b.x - b.r < 0) { b.x = b.r; b.vx *= -0.3; }
+                if (b.x + b.r > W) { b.x = W - b.r; b.vx *= -0.3; }
+                b.sy += (1 - b.sy) * 0.1;
+            });
+
+            // 衝突判定
+            for (let i = 0; i < 4; i++) {
+                for (let j = 0; j < balls.length; j++) {
+                    for (let k = j + 1; k < balls.length; k++) {
+                        let b1 = balls[j], b2 = balls[k], dx = b2.x - b1.x, dy = b2.y - b1.y, dist = Math.sqrt(dx*dx + dy*dy), min = b1.r + b2.r;
+                        if (dist < min) {
+                            if (b1.v === b2.v) {
+                                let nv = b1.v * 2;
+                                if (nv === 131072) {
+                                    balls.splice(k, 1);
+                                } else {
+                                    b2.x = (b1.x + b2.x)/2; b2.y = (b1.y + b2.y)/2; b2.v = nv; b2.r = getR(nv); b2.vy -= 1;
+                                    b2.sy = 1.3; 
+                                }
+                                balls.splice(j, 1); score += nv; document.getElementById('s').innerText = score; return update();
+                            }
+                            if (dist === 0) dist = 0.1;
+                            let ol = min - dist, nx = dx / dist, ny = dy / dist;
+                            b1.x -= nx * ol * 0.5; b1.y -= ny * ol * 0.5; b2.x += nx * ol * 0.5; b2.y += ny * ol * 0.5;
+                            let kx = b1.vx - b2.vx, ky = b1.vy - b2.vy, p = (nx * kx + ny * ky);
+                            b1.vx -= p * nx * 0.5; b1.vy -= p * ny * 0.5; b2.vx += p * nx * 0.5; b2.vy += p * ny * 0.5;
+                            if (Math.abs(p) > 1) { b1.sy = 0.9; b2.sy = 0.9; }
+                        }
+                    }
+                }
+            }
+
+            ctx.strokeStyle = 'rgba(233,69,96,0.3)'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(0, LINE); ctx.lineTo(W, LINE); ctx.stroke();
+            
+            // ボールの描画
+            balls.forEach(b => {
+                ctx.save(); ctx.translate(b.x, b.y);
+                let scaleX = 1 / b.sy;
+                ctx.scale(scaleX, b.sy);
+                let g = ctx.createRadialGradient(-b.r/3, -b.r/3, b.r/10, 0, 0, b.r); g.addColorStop(0, '#fff'); g.addColorStop(0.2, COLORS[b.v]||'#333'); g.addColorStop(1, '#000');
+                ctx.beginPath(); ctx.arc(0, 0, b.r, 0, Math.PI*2); ctx.fillStyle = g; ctx.fill();
+                ctx.fillStyle = '#fff'; 
+                let fs = b.v >= 100000 ? b.r * 0.33 : (b.v >= 10000 ? b.r * 0.38 : b.r * 0.5);
+                ctx.font = `bold ${fs}px sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; 
+                ctx.scale(1 / scaleX, 1 / b.sy);
+                ctx.fillText(b.v, 0, 1); 
+                ctx.restore();
+            });
+
+            if (!dropped && !over) {
+                let r = getR(curV), tx = Math.max(r, Math.min(W - r, curX));
+                ctx.save(); ctx.globalAlpha = 0.5; ctx.translate(tx, LINE);
+                let g = ctx.createRadialGradient(-r/3, -r/3, r/10, 0, 0, r); g.addColorStop(0, '#fff'); g.addColorStop(0.2, COLORS[curV]); g.addColorStop(1, '#000');
+                ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI*2); ctx.fillStyle = g; ctx.fill();
+                ctx.fillStyle = '#fff'; ctx.font = `bold ${r*0.5}px sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(curV, 0, 1);
+                ctx.restore();
+            }
+
+            // ゲームオーバー判定
+            let violates = balls.some(b => b.y - b.r < LINE && b.vy < 0.2);
+            if (violates && balls.length > 2) { if (++goTimer > 100) over = true; } else { goTimer = 0; }
+            
+            let allSettled = balls.every(b => b.y > LINE || Math.abs(b.vy) > 0.5);
+            if (dropped && allSettled && cooldown === 0) spawn();
+
+            if (over) {
+                ctx.fillStyle = 'rgba(15,23,42,0.85)'; ctx.fillRect(0,0,W,H); ctx.fillStyle = '#e94560'; ctx.font = 'bold 40px sans-serif'; ctx.textAlign = 'center'; ctx.fillText('GAME OVER', W/2, H/2);
+                document.getElementById('r').style.display = 'block';
+            } else { requestAnimationFrame(update); }
+        }
+
+        canvas.addEventListener('mousemove', e => curX = e.clientX - canvas.getBoundingClientRect().left);
+        canvas.addEventListener('click', drop);
+        window.addEventListener('keydown', e => { if(e.key==='ArrowLeft') curX-=25; if(e.key==='ArrowRight') curX+=25; if(e.key==='ArrowDown'||e.key===' ') drop(); });
+        init();
+    </script>
+</body>
+</html>
